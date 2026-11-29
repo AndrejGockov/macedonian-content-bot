@@ -1,9 +1,16 @@
 package mk.ukim.finki.aibotbackend.service.domain.impl;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import mk.ukim.finki.aibotbackend.integration.vezilka.DonationReceipt;
+import mk.ukim.finki.aibotbackend.integration.vezilka.TextDonationRequest;
 import mk.ukim.finki.aibotbackend.integration.vezilka.VezilkaClient;
 import mk.ukim.finki.aibotbackend.model.domain.DonationBatch;
+import mk.ukim.finki.aibotbackend.model.domain.ExtractedPost;
+import mk.ukim.finki.aibotbackend.model.enums.DonationStatus;
+import mk.ukim.finki.aibotbackend.model.exception.DonationBatchNotFoundException;
+import mk.ukim.finki.aibotbackend.model.exception.InvalidDonationStateException;
 import mk.ukim.finki.aibotbackend.repository.DonationBatchRepository;
 import mk.ukim.finki.aibotbackend.service.domain.DonationService;
 import mk.ukim.finki.aibotbackend.service.domain.ExtractedPostService;
@@ -16,9 +23,9 @@ public class DonationServiceImpl implements DonationService {
     private final VezilkaClient vezilkaClient;
 
     public DonationServiceImpl(
-        DonationBatchRepository donationBatchRepository,
-        ExtractedPostService extractedPostService,
-        VezilkaClient vezilkaClient
+            DonationBatchRepository donationBatchRepository,
+            ExtractedPostService extractedPostService,
+            VezilkaClient vezilkaClient
     ) {
         this.donationBatchRepository = donationBatchRepository;
         this.extractedPostService = extractedPostService;
@@ -27,39 +34,78 @@ public class DonationServiceImpl implements DonationService {
 
     @Override
     public List<DonationBatch> findAll() {
-        throw new UnsupportedOperationException("TODO(student): Implement DonationService.findAll().");
+        return donationBatchRepository.findAll();
     }
 
     @Override
     public Optional<DonationBatch> findById(Long id) {
-        throw new UnsupportedOperationException("TODO(student): Implement DonationService.findById().");
+        return donationBatchRepository.findById(id);
     }
 
     @Override
     public DonationBatch createBatch(List<Long> postIds) {
-        // TODO(student): Load the posts (extractedPostService.findAllById), create a
-        //  DRAFT batch, attach the posts to it and save everything.
-        throw new UnsupportedOperationException("TODO(student): Implement DonationService.createBatch().");
+        List<ExtractedPost> posts = extractedPostService.findAllById(postIds);
+        DonationBatch batch = new DonationBatch(DonationStatus.DRAFT);
+        batch = donationBatchRepository.save(batch);
+
+        for (ExtractedPost post : posts) {
+            post.setDonationBatch(batch);
+        }
+        extractedPostService.saveAll(posts);
+        batch.getPosts().addAll(posts);
+        return batch;
     }
 
     @Override
     public DonationBatch approve(Long id) {
-        throw new UnsupportedOperationException("TODO(student): Implement DonationService.approve().");
+        DonationBatch batch = getOrThrow(id);
+        if (batch.getStatus() != DonationStatus.DRAFT) {
+            throw new InvalidDonationStateException(id, batch.getStatus());
+        }
+        batch.setStatus(DonationStatus.APPROVED);
+        return donationBatchRepository.save(batch);
     }
 
     @Override
     public DonationBatch submit(Long id) {
-        // TODO(student): Build a TextDonationRequest from the batch content, call
-        //  vezilkaClient.submitTextDonation, store the receipt reference, stamp
-        //  submittedAt, set the status to SUBMITTED and save. Consider publishing
-        //  a DonationBatchSubmittedEvent afterwards.
-        throw new UnsupportedOperationException("TODO(student): Implement DonationService.submit().");
+        DonationBatch batch = getOrThrow(id);
+        if (batch.getStatus() != DonationStatus.APPROVED) {
+            throw new InvalidDonationStateException(id, batch.getStatus());
+        }
+
+        String content = batch.getPosts().stream()
+                .map(ExtractedPost::getContent)
+                .filter(c -> c != null && !c.isBlank())
+                .reduce((a, b) -> a + "\n\n---\n\n" + b)
+                .orElse("");
+        String sourceUrl = batch.getPosts().isEmpty() ? null : batch.getPosts().get(0).getSourceUrl();
+        String title = "Reddit posts batch #" + batch.getId();
+
+        DonationReceipt receipt = vezilkaClient.submitTextDonation(
+                new TextDonationRequest(title, content, sourceUrl));
+
+        batch.setVezilkaReference(receipt.reference());
+        batch.setSubmittedAt(LocalDateTime.now());
+        batch.setStatus(DonationStatus.SUBMITTED);
+        return donationBatchRepository.save(batch);
     }
 
     @Override
     public void refreshSubmittedStatuses() {
-        // TODO(student): For every batch in status SUBMITTED, call
-        //  vezilkaClient.checkStatus(batch.getVezilkaReference()) and update the status.
-        throw new UnsupportedOperationException("TODO(student): Implement DonationService.refreshSubmittedStatuses().");
+        for (DonationBatch batch : donationBatchRepository.findAllByStatus(DonationStatus.SUBMITTED)) {
+            if (batch.getVezilkaReference() == null) {
+                continue;
+            }
+            DonationStatus latest = vezilkaClient.checkStatus(batch.getVezilkaReference());
+            if (latest != batch.getStatus()) {
+                batch.setStatus(latest);
+                donationBatchRepository.save(batch);
+            }
+        }
+    }
+
+    private DonationBatch getOrThrow(Long id) {
+        return donationBatchRepository.findById(id)
+                .orElseThrow(() -> new DonationBatchNotFoundException(id));
     }
 }
