@@ -22,8 +22,7 @@ const SessionCard = ({ session }: SessionCardProps) => {
   return (
     <Card sx={{ maxWidth: 300, height: '100%', display: 'flex', flexDirection: 'column' }}>
       <CardContent sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
-        <Typography variant='h5'>{session.socialNetwork}</Typography>
-        <Typography variant='subtitle1' sx={{ flexGrow: 1 }}>{session.description}</Typography>
+        <Typography variant='h5' sx={{ flexGrow: 1 }}>{session.description}</Typography>
         <Chip label={session.status} size='small' sx={{ alignSelf: 'flex-start' }}/>
       </CardContent>
       <CardActions sx={{ justifyContent: 'space-between' }}>
