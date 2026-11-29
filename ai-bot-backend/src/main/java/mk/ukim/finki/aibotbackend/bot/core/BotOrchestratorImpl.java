@@ -1,6 +1,8 @@
 package mk.ukim.finki.aibotbackend.bot.core;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import mk.ukim.finki.aibotbackend.model.domain.ExtractedPost;
 import mk.ukim.finki.aibotbackend.model.domain.ExtractionSession;
@@ -37,6 +39,7 @@ public class BotOrchestratorImpl implements BotOrchestrator {
                 .findById(sessionId)
                 .orElseThrow(() -> new SessionNotFoundException(sessionId));
 
+        int totalSaved = 0;
         try {
             socialNetworkBot.login();
 
@@ -46,14 +49,24 @@ public class BotOrchestratorImpl implements BotOrchestrator {
                         (action, successful) -> botActionLogService.log(session, action, successful)
                 );
 
+                // the same post can be extracted twice (e.g. when the next-page click fails)
+                Set<String> seen = new HashSet<>();
                 List<ExtractedPost> posts = extracted
                         .stream()
+                        .filter(dto -> dto.externalId() == null || seen.add(dto.externalId()))
                         .map(dto -> dto.toExtractedPost(session))
                         .toList();
 
+                log.info("Target '{}' produced {} extracted posts ({} before de-duplication).",
+                        target.getValue(), posts.size(), extracted.size());
+
                 extractedPostService.saveAll(posts);
+                totalSaved += posts.size();
             }
 
+            if (totalSaved == 0) {
+                log.warn("Session {} finished without extracting any posts. Check the bot_action_logs.", sessionId);
+            }
             extractionSessionService.complete(sessionId);
         } catch (RuntimeException e) {
             log.error("Extraction session {} failed.", sessionId, e);
