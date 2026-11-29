@@ -10,13 +10,6 @@ import mk.ukim.finki.aibotbackend.config.BotProperties;
 import mk.ukim.finki.aibotbackend.model.exception.BotExecutionException;
 import org.springframework.stereotype.Component;
 
-/**
- * Drives the system's installed Microsoft Edge via Playwright for Java
- * (Chromium-based, pre-installed on Windows, so no separate browser
- * download is required). Element "descriptions" are resolved as CSS
- * selectors first; if that doesn't match anything, falls back to a
- * best-effort visible-text match.
- */
 @Component
 public class StubBrowserAgent implements BrowserAgent {
     private final BotProperties botProperties;
@@ -35,11 +28,7 @@ public class StubBrowserAgent implements BrowserAgent {
             return;
         }
         playwright = Playwright.create();
-        // "msedge" drives the real, system-installed Microsoft Edge —
-        // no Playwright browser download needed, and it's already present
-        // on virtually every Windows machine.
         browser = playwright.chromium().launch(new BrowserType.LaunchOptions()
-                .setChannel("msedge")
                 .setHeadless(Boolean.TRUE.equals(botProperties.headless())));
         page = browser.newPage();
     }
@@ -94,11 +83,6 @@ public class StubBrowserAgent implements BrowserAgent {
         page = null;
     }
 
-    /**
-     * Tries the description as a CSS selector first (covers tag, class, id,
-     * and attribute selectors like {@code input[name="user"]}); if it isn't
-     * valid CSS or matches nothing, falls back to a visible-text match.
-     */
     private Locator resolve(String elementDescription) {
         try {
             Locator locator = page.locator(elementDescription);
