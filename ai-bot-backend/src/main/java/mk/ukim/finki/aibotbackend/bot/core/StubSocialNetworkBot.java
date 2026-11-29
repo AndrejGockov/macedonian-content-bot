@@ -42,8 +42,7 @@ public class StubSocialNetworkBot extends AbstractSocialNetworkBot {
 
     @Override
     public void login() {
-        // Public subreddit/user listings on old.reddit.com are readable
-        // without authentication, so there is nothing to authenticate here.
+        // Public subreddit/user listings on old.reddit.com are readable without auth
         browserAgent.start();
     }
 
