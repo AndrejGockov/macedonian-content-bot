@@ -1,7 +1,9 @@
 package mk.ukim.finki.aibotbackend.service.application.impl;
 
+import jakarta.transaction.Transactional;
 import java.util.List;
 import java.util.Optional;
+import mk.ukim.finki.aibotbackend.events.SessionStartedEvent;
 import mk.ukim.finki.aibotbackend.model.dto.CreateExtractionSessionDto;
 import mk.ukim.finki.aibotbackend.model.dto.DisplayBotActionLogDto;
 import mk.ukim.finki.aibotbackend.model.dto.DisplayExtractionSessionDto;
@@ -18,9 +20,9 @@ public class ExtractionSessionApplicationServiceImpl implements ExtractionSessio
     private final ApplicationEventPublisher applicationEventPublisher;
 
     public ExtractionSessionApplicationServiceImpl(
-        ExtractionSessionService extractionSessionService,
-        BotActionLogService botActionLogService,
-        ApplicationEventPublisher applicationEventPublisher
+            ExtractionSessionService extractionSessionService,
+            BotActionLogService botActionLogService,
+            ApplicationEventPublisher applicationEventPublisher
     ) {
         this.extractionSessionService = extractionSessionService;
         this.botActionLogService = botActionLogService;
@@ -29,39 +31,31 @@ public class ExtractionSessionApplicationServiceImpl implements ExtractionSessio
 
     @Override
     public List<DisplayExtractionSessionDto> findAll() {
-        throw new UnsupportedOperationException(
-            "TODO(student): Implement ExtractionSessionApplicationService.findAll().");
+        return DisplayExtractionSessionDto.from(extractionSessionService.findAll());
     }
 
     @Override
     public Optional<DisplayExtractionSessionDto> findById(Long id) {
-        throw new UnsupportedOperationException(
-            "TODO(student): Implement ExtractionSessionApplicationService.findById().");
+        return extractionSessionService.findById(id).map(DisplayExtractionSessionDto::from);
     }
 
     @Override
     public DisplayExtractionSessionDto create(CreateExtractionSessionDto createExtractionSessionDto) {
-        // TODO(student): Map the DTO to an entity (toExtractionSession), delegate to
-        //  the domain service and map the result back (DisplayExtractionSessionDto.from).
-        throw new UnsupportedOperationException(
-            "TODO(student): Implement ExtractionSessionApplicationService.create().");
+        return DisplayExtractionSessionDto.from(
+                extractionSessionService.create(createExtractionSessionDto.toExtractionSession()));
     }
 
     @Override
+    @Transactional
     public DisplayExtractionSessionDto start(Long id) {
-        // TODO(student): Start the session via the domain service, then publish
-        //  new SessionStartedEvent(id) with applicationEventPublisher — the
-        //  SessionStartedListener picks it up and runs the bot asynchronously.
-        //  This method needs to run in a transaction for the AFTER_COMMIT
-        //  listener to fire (see jakarta.transaction.Transactional).
-        throw new UnsupportedOperationException(
-            "TODO(student): Implement ExtractionSessionApplicationService.start().");
+        DisplayExtractionSessionDto result = DisplayExtractionSessionDto.from(extractionSessionService.start(id));
+        applicationEventPublisher.publishEvent(new SessionStartedEvent(id));
+        return result;
     }
 
     @Override
     public DisplayExtractionSessionDto stop(Long id) {
-        throw new UnsupportedOperationException(
-            "TODO(student): Implement ExtractionSessionApplicationService.stop().");
+        return DisplayExtractionSessionDto.from(extractionSessionService.stop(id));
     }
 
     @Override
