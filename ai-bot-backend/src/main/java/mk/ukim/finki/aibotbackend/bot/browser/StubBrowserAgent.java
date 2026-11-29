@@ -1,31 +1,28 @@
 package mk.ukim.finki.aibotbackend.bot.browser;
 
 import com.microsoft.playwright.Browser;
-import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
-import com.microsoft.playwright.options.Cookie;
-import java.util.List;
+import java.util.Base64;
 import mk.ukim.finki.aibotbackend.config.BotProperties;
 import mk.ukim.finki.aibotbackend.model.exception.BotExecutionException;
 import org.springframework.stereotype.Component;
 
 /**
- * Playwright-backed BrowserAgent. Despite the Stub name this is the real implementation.
+ * Drives the system's installed Microsoft Edge via Playwright for Java
+ * (Chromium-based, pre-installed on Windows, so no separate browser
+ * download is required). Element "descriptions" are resolved as CSS
+ * selectors first; if that doesn't match anything, falls back to a
+ * best-effort visible-text match.
  */
 @Component
 public class StubBrowserAgent implements BrowserAgent {
-    private static final String USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                    + "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-
     private final BotProperties botProperties;
 
     private Playwright playwright;
     private Browser browser;
-    private BrowserContext context;
     private Page page;
 
     public StubBrowserAgent(BotProperties botProperties) {
@@ -38,32 +35,25 @@ public class StubBrowserAgent implements BrowserAgent {
             return;
         }
         playwright = Playwright.create();
+        // "msedge" drives the real, system-installed Microsoft Edge —
+        // no Playwright browser download needed, and it's already present
+        // on virtually every Windows machine.
         browser = playwright.chromium().launch(new BrowserType.LaunchOptions()
+                .setChannel("msedge")
                 .setHeadless(Boolean.TRUE.equals(botProperties.headless())));
-        context = browser.newContext(new Browser.NewContextOptions()
-                .setUserAgent(USER_AGENT)
-                .setLocale("mk-MK")
-                .setViewportSize(1366, 900));
-        // Skip the "are you over 18" interstitial on NSFW-flagged subreddits.
-        context.addCookies(List.of(
-                new Cookie("over18", "1").setDomain(".reddit.com").setPath("/")
-        ));
-        page = context.newPage();
-        page.setDefaultTimeout(15000);
+        page = browser.newPage();
     }
 
     @Override
     public void navigateTo(String url) {
         requireStarted();
         page.navigate(url);
-        page.waitForLoadState();
     }
 
     @Override
     public void click(String elementDescription) {
         requireStarted();
         resolve(elementDescription).first().click();
-        page.waitForLoadState();
     }
 
     @Override
@@ -87,16 +77,12 @@ public class StubBrowserAgent implements BrowserAgent {
     @Override
     public PageSnapshot snapshot() {
         requireStarted();
-        // No screenshot: the LlmClient is text-only and screenshots slow every step down.
-        return new PageSnapshot(page.url(), page.title(), page.content(), null);
+        String screenshotBase64 = Base64.getEncoder().encodeToString(page.screenshot());
+        return new PageSnapshot(page.url(), page.title(), page.content(), screenshotBase64);
     }
 
     @Override
     public void close() {
-        if (context != null) {
-            context.close();
-            context = null;
-        }
         if (browser != null) {
             browser.close();
             browser = null;
@@ -108,13 +94,20 @@ public class StubBrowserAgent implements BrowserAgent {
         page = null;
     }
 
+    /**
+     * Tries the description as a CSS selector first (covers tag, class, id,
+     * and attribute selectors like {@code input[name="user"]}); if it isn't
+     * valid CSS or matches nothing, falls back to a visible-text match.
+     */
     private Locator resolve(String elementDescription) {
         try {
             Locator locator = page.locator(elementDescription);
             if (locator.count() > 0) {
                 return locator;
             }
-        } catch (RuntimeException ignored) {}
+        } catch (RuntimeException ignored) {
+            // not a valid/usable CSS selector — fall through to text matching
+        }
         return page.getByText(elementDescription);
     }
 
