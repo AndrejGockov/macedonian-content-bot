@@ -1,6 +1,10 @@
 package mk.ukim.finki.aibotbackend.bot.core;
 
+import java.util.List;
+import lombok.extern.slf4j.Slf4j;
+import mk.ukim.finki.aibotbackend.model.domain.ExtractedPost;
 import mk.ukim.finki.aibotbackend.model.domain.ExtractionSession;
+import mk.ukim.finki.aibotbackend.model.dto.CreateExtractedPostDto;
 import mk.ukim.finki.aibotbackend.model.exception.SessionNotFoundException;
 import mk.ukim.finki.aibotbackend.service.domain.BotActionLogService;
 import mk.ukim.finki.aibotbackend.service.domain.ExtractedPostService;
@@ -8,6 +12,7 @@ import mk.ukim.finki.aibotbackend.service.domain.ExtractionSessionService;
 import org.springframework.stereotype.Service;
 
 @Service
+@Slf4j
 public class BotOrchestratorImpl implements BotOrchestrator {
     private final SocialNetworkBot socialNetworkBot;
     private final ExtractionSessionService extractionSessionService;
@@ -15,10 +20,10 @@ public class BotOrchestratorImpl implements BotOrchestrator {
     private final BotActionLogService botActionLogService;
 
     public BotOrchestratorImpl(
-        SocialNetworkBot socialNetworkBot,
-        ExtractionSessionService extractionSessionService,
-        ExtractedPostService extractedPostService,
-        BotActionLogService botActionLogService
+            SocialNetworkBot socialNetworkBot,
+            ExtractionSessionService extractionSessionService,
+            ExtractedPostService extractedPostService,
+            BotActionLogService botActionLogService
     ) {
         this.socialNetworkBot = socialNetworkBot;
         this.extractionSessionService = extractionSessionService;
@@ -29,19 +34,32 @@ public class BotOrchestratorImpl implements BotOrchestrator {
     @Override
     public void runSession(Long sessionId) {
         ExtractionSession session = extractionSessionService
-            .findById(sessionId)
-            .orElseThrow(() -> new SessionNotFoundException(sessionId));
+                .findById(sessionId)
+                .orElseThrow(() -> new SessionNotFoundException(sessionId));
 
-        // TODO(student): Orchestrate the full run:
-        //  1. socialNetworkBot.login()
-        //  2. for each target of the session:
-        //       socialNetworkBot.execute(target,
-        //           (action, successful) -> botActionLogService.log(session, action, successful))
-        //     then map the returned DTOs with CreateExtractedPostDto.toExtractedPost(session)
-        //     and persist them with extractedPostService.saveAll(...)
-        //  3. mark the session COMPLETED via extractionSessionService.complete(sessionId),
-        //     or FAILED via extractionSessionService.fail(sessionId) when something goes wrong
-        //  4. always socialNetworkBot.shutdown() at the end
-        throw new UnsupportedOperationException("TODO(student): Implement BotOrchestrator.runSession().");
+        try {
+            socialNetworkBot.login();
+
+            for (var target : session.getTargets()) {
+                List<CreateExtractedPostDto> extracted = socialNetworkBot.execute(
+                        target,
+                        (action, successful) -> botActionLogService.log(session, action, successful)
+                );
+
+                List<ExtractedPost> posts = extracted
+                        .stream()
+                        .map(dto -> dto.toExtractedPost(session))
+                        .toList();
+
+                extractedPostService.saveAll(posts);
+            }
+
+            extractionSessionService.complete(sessionId);
+        } catch (RuntimeException e) {
+            log.error("Extraction session {} failed.", sessionId, e);
+            extractionSessionService.fail(sessionId);
+        } finally {
+            socialNetworkBot.shutdown();
+        }
     }
 }

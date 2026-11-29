@@ -18,30 +18,55 @@ import org.springframework.stereotype.Component;
  * {@link #buildGoal(ExtractionTarget)}. Do not override
  * {@code execute(...)} — the loop is shared.</p>
  */
+
+// Reddit bot: reads public listings on old.reddit.com, which does not
+// require authentication for public subreddits/profiles.
 @Component
 public class StubSocialNetworkBot extends AbstractSocialNetworkBot {
+    private static final String BASE_URL = "https://old.reddit.com";
+
     public StubSocialNetworkBot(
-        BrowserAgent browserAgent,
-        LlmClient llmClient,
-        ContentExtractor contentExtractor,
-        LanguageDetector languageDetector,
-        BotProperties botProperties
+            BrowserAgent browserAgent,
+            LlmClient llmClient,
+            ContentExtractor contentExtractor,
+            LanguageDetector languageDetector,
+            BotProperties botProperties
     ) {
         super(browserAgent, llmClient, contentExtractor, languageDetector, botProperties);
     }
 
     @Override
     public SocialNetwork network() {
-        throw new UnsupportedOperationException("TODO(student): Return your assigned social network.");
+        return SocialNetwork.REDDIT;
     }
 
     @Override
     public void login() {
-        throw new UnsupportedOperationException("TODO(student): Implement the network-specific login flow.");
+        // Public subreddit/user listings on old.reddit.com are readable
+        // without authentication, so there is nothing to authenticate here.
+        browserAgent.start();
     }
 
     @Override
     protected String buildGoal(ExtractionTarget target) {
-        throw new UnsupportedOperationException("TODO(student): Build the extraction goal for a target.");
+        String url = targetUrl(target);
+        return """
+            Open %s and extract the most recent public Reddit posts shown on the page.
+            Use EXTRACT once the listing has loaded, then SCROLL and EXTRACT again a few
+            times to collect more posts, then FINISH. Do not attempt to log in or post
+            anything.
+            """.formatted(url);
+    }
+
+    private String targetUrl(ExtractionTarget target) {
+        return switch (target.getType()) {
+            case PROFILE -> BASE_URL + "/user/" + stripPrefix(target.getValue(), "u/");
+            case HASHTAG, KEYWORD -> BASE_URL + "/search?q=" + target.getValue() + "&sort=new";
+            case FEED_URL -> target.getValue();
+        };
+    }
+
+    private String stripPrefix(String value, String prefix) {
+        return value.startsWith(prefix) ? value.substring(prefix.length()) : value;
     }
 }
