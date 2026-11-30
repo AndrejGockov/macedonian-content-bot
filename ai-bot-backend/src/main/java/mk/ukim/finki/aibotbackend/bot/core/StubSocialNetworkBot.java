@@ -63,8 +63,6 @@ public class StubSocialNetworkBot extends AbstractSocialNetworkBot {
             browserAgent.type("input[name=\"passwd\"]", password);
             browserAgent.click("#login_login-main button[type=\"submit\"]");
         } catch (RuntimeException exception) {
-            // Don't fail the whole session over a login hiccup (CAPTCHA,
-            // selector drift, 2FA prompt) — fall back to an anonymous session.
             log.warn("Reddit login failed, continuing anonymously: {}", exception.getMessage());
         }
     }
