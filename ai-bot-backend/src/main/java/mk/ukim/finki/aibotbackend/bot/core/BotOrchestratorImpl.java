@@ -41,7 +41,7 @@ public class BotOrchestratorImpl implements BotOrchestrator {
 
         int totalSaved = 0;
         try {
-//            socialNetworkBot.login();
+            socialNetworkBot.login();
 
             for (var target : session.getTargets()) {
                 List<CreateExtractedPostDto> extracted = socialNetworkBot.execute(

@@ -18,12 +18,6 @@ import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 import org.springframework.stereotype.Component;
 
-/**
- * LLM-backed decision maker with a deterministic extraction fallback.
- * Reddit's old interface includes a generic "Welcome to Reddit" banner even
- * on normal subreddit listings, so block detection checks for actual post
- * records before deciding that a page is inaccessible.
- */
 @Component
 @Slf4j
 public class StubLlmClient implements LlmClient {

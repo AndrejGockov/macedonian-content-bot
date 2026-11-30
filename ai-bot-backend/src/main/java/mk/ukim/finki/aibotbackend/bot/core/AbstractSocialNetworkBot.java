@@ -15,10 +15,6 @@ import mk.ukim.finki.aibotbackend.model.domain.ExtractionTarget;
 import mk.ukim.finki.aibotbackend.model.dto.CreateExtractedPostDto;
 import mk.ukim.finki.aibotbackend.model.enums.BotActionType;
 
-/**
- * Shared perceive-decide-act loop for all social-network bots.
- * Network-specific behavior is provided through small protected hooks.
- */
 public abstract class AbstractSocialNetworkBot implements SocialNetworkBot {
     protected final BrowserAgent browserAgent;
     protected final LlmClient llmClient;
