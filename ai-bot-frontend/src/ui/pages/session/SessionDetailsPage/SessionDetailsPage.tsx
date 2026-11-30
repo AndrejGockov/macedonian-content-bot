@@ -21,13 +21,14 @@ const SessionDetailsPage = () => {
 
     return (
         <Box>
-            <Typography variant='h5' gutterBottom>
-                Session {session ? `#${id} — ${session.socialNetwork}` : `#${id}`}
-            </Typography>
+            {/*<Typography variant='h5' gutterBottom>*/}
+            {/*    Session #${id}*/}
+            {/*</Typography>*/}
+
             {session && (
                 <Box sx={{ mb: 2, display: 'flex', gap: 1, alignItems: 'center' }}>
+                    <Typography variant='h5'>Session {id}: {session.description}</Typography>
                     <Chip label={session.status} color={statusColor[session.status]}/>
-                    <Typography color='text.secondary'>{session.description}</Typography>
                 </Box>
             )}
             <Typography variant='subtitle1' gutterBottom>Agentic loop trace</Typography>

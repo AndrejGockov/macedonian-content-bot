@@ -1,6 +1,7 @@
 package mk.ukim.finki.aibotbackend.bot.browser;
 
 import com.microsoft.playwright.Browser;
+import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
@@ -12,10 +13,15 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class StubBrowserAgent implements BrowserAgent {
+    private static final String USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    + "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
     private final BotProperties botProperties;
 
     private Playwright playwright;
     private Browser browser;
+    private BrowserContext context;
     private Page page;
 
     public StubBrowserAgent(BotProperties botProperties) {
@@ -30,7 +36,11 @@ public class StubBrowserAgent implements BrowserAgent {
         playwright = Playwright.create();
         browser = playwright.chromium().launch(new BrowserType.LaunchOptions()
                 .setHeadless(Boolean.TRUE.equals(botProperties.headless())));
-        page = browser.newPage();
+        context = browser.newContext(new Browser.NewContextOptions()
+                .setUserAgent(USER_AGENT)
+                .setLocale("en-US")
+                .setViewportSize(1366, 900));
+        page = context.newPage();
     }
 
     @Override
@@ -72,6 +82,10 @@ public class StubBrowserAgent implements BrowserAgent {
 
     @Override
     public void close() {
+        if (context != null) {
+            context.close();
+            context = null;
+        }
         if (browser != null) {
             browser.close();
             browser = null;
