@@ -5,6 +5,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import lombok.extern.slf4j.Slf4j;
 import mk.ukim.finki.aibotbackend.bot.browser.BrowserAgent;
+import mk.ukim.finki.aibotbackend.bot.browser.CookieAwareBrowserAgent;
 import mk.ukim.finki.aibotbackend.bot.extraction.ContentExtractor;
 import mk.ukim.finki.aibotbackend.bot.extraction.LanguageDetector;
 import mk.ukim.finki.aibotbackend.bot.llm.LlmClient;
@@ -15,13 +16,21 @@ import mk.ukim.finki.aibotbackend.model.exception.BotExecutionException;
 import org.springframework.stereotype.Component;
 
 /**
- * Reddit bot for public subreddit listings. It deliberately runs anonymously:
- * the requested subreddit is opened directly and no Reddit login page is used.
+ * Reddit bot for subreddit listings on old.reddit.com.
+ *
+ * Reddit requires a logged-in session, and automated logins are often blocked
+ * by captchas/2FA, so login() opens the login page and waits for a MANUAL
+ * login in the browser window. The browser uses a persistent profile, so this
+ * is normally needed only once.
  */
 @Component
 @Slf4j
 public class StubSocialNetworkBot extends AbstractSocialNetworkBot {
     private static final String BASE_URL = "https://old.reddit.com";
+    private static final String LOGIN_URL = "https://www.reddit.com/login/";
+    private static final String SESSION_COOKIE = "reddit_session";
+    private static final long LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
+    private static final long POLL_INTERVAL_MS = 2000;
     private static final String[] ALLOWED_HOSTS = {
             "old.reddit.com", "www.reddit.com", "reddit.com", "m.reddit.com"
     };
@@ -41,37 +50,71 @@ public class StubSocialNetworkBot extends AbstractSocialNetworkBot {
         return SocialNetwork.REDDIT;
     }
 
-    /** Starts the browser only. Public subreddit scraping does not log in. */
     @Override
     public void login() {
         browserAgent.start();
-        log.info("Reddit browser started in anonymous mode; no login request will be made.");
+
+        if (!(browserAgent instanceof CookieAwareBrowserAgent cookies)) {
+            throw new BotExecutionException("The BrowserAgent must support cookie inspection for Reddit login.");
+        }
+
+        if (cookies.hasCookie(BASE_URL, SESSION_COOKIE)) {
+            log.info("Existing Reddit session found in the browser profile.");
+            return;
+        }
+
+        log.warn("Not logged in. Log in to Reddit in the opened browser window "
+                + "(you have {} seconds). Do NOT close the window.", LOGIN_TIMEOUT_MS / 1000);
+        browserAgent.navigateTo(LOGIN_URL);
+
+        // Do not touch the page while the user logs in; just watch for the session cookie.
+        long deadline = System.currentTimeMillis() + LOGIN_TIMEOUT_MS;
+        while (System.currentTimeMillis() < deadline) {
+            sleep(POLL_INTERVAL_MS);
+            if (cookies.hasCookie(BASE_URL, SESSION_COOKIE)) {
+                log.info("Reddit login detected.");
+                sleep(2000); // let the login redirect finish
+                return;
+            }
+        }
+        throw new BotExecutionException("Timed out waiting for a manual Reddit login.");
+    }
+
+    private static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Override
     protected boolean allowsLoginAction() {
+        // Login happens explicitly in login(), before the agentic loop starts.
         return false;
     }
 
-    /** Open the target before the LLM takes its first page snapshot. */
+    /** Open the target after login, before the LLM takes its first page snapshot. */
     @Override
     protected void prepareTarget(ExtractionTarget target) {
-        // Do not rely exclusively on BotOrchestratorImpl calling login() first.
-        // execute() can also be invoked directly, so make the browser lifecycle
-        // safe at the point where the target is prepared. StubBrowserAgent.start()
-        // is idempotent and will not create a second browser when already started.
         browserAgent.start();
 
         String url = targetUrl(target);
-        log.info("Opening public Reddit target directly: {}", url);
+        log.info("Opening Reddit target: {}", url);
         browserAgent.navigateTo(url);
+
+        String landed = browserAgent.snapshot().url();
+        if (landed == null || !landed.contains("old.reddit.com") || landed.contains("/login")) {
+            throw new BotExecutionException("Expected " + url + " but the browser is at " + landed
+                    + ". The Reddit session may be invalid: delete .browser-profile/ and log in again.");
+        }
     }
 
     @Override
     protected String buildGoal(ExtractionTarget target) {
         String url = targetUrl(target);
         return """
-                The browser is already on this public Reddit target: %s
+                The browser is already on this Reddit target: %s
                 Extract the post titles and self-text from the listing. Do not log in,
                 request credentials, or navigate to a login page. Use EXTRACT when
                 posts are visible. To collect more posts, use the listing's next-page
@@ -90,11 +133,6 @@ public class StubSocialNetworkBot extends AbstractSocialNetworkBot {
         };
     }
 
-    /**
-     * Accepts "mkd", "r/mkd", "/r/mkd/" or a public Reddit subreddit URL.
-     * The browser is always directed to old.reddit.com, whose listing HTML is
-     * supported by the existing Jsoup ContentExtractor.
-     */
     private String normalizeSubredditUrl(String value) {
         if (value == null || value.isBlank()) {
             throw new BotExecutionException(
@@ -139,7 +177,6 @@ public class StubSocialNetworkBot extends AbstractSocialNetworkBot {
             );
         }
 
-        // Default to newest submissions when only /r/<subreddit>/ is supplied.
         if (path.matches("(?i)^/r/[a-z0-9_]+/?$")) {
             path = path.replaceAll("/$", "") + "/new/";
         }
